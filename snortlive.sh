@@ -7,6 +7,9 @@ set -e
 
 # Get the directory where this script is located
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# Verbose diagnostics. Set ASTRAIPS_DEBUG=1 to enable.
+dbg() { [ -n "${ASTRAIPS_DEBUG:-}" ] && echo "DEBUG: $*" >&2; return 0; }
+
 
 # Use PROJECT_DIR environment variable or detect from script location
 # MUST set this FIRST before any checks
@@ -418,7 +421,8 @@ snortlive() {
     # Check if Snort binary exists
     if [ ! -f "$SNORT_BIN" ]; then
         echo "❌ Error: Snort binary not found at $SNORT_BIN"
-        echo "   Please run ./build_snort.sh first to build Snort 3"
+        echo "   Build it first:  sudo ./installer/install.sh"
+        echo "   Then verify:     ./installer/verify_install.sh"
         return 1
     fi
     
@@ -518,8 +522,8 @@ snortlive() {
     local snort_mode="IDS"  # Default: passive monitoring
     
     # DEBUG: Log detection process
-    echo "🐛 DEBUG: Interface=$interface, PROJECT_DIR=$PROJECT_DIR" >&2
-    echo "🐛 DEBUG: Checking afpacket at: $PROJECT_DIR/snort-install/lib/daq/daq_afpacket.so" >&2
+    dbg "Interface=$interface, PROJECT_DIR=$PROJECT_DIR"
+    dbg "Checking afpacket at: $PROJECT_DIR/snort-install/lib/daq/daq_afpacket.so"
     
     # Auto-detect mode based on interface type
     if [ "$interface" = "lo" ] || [ "$interface" = "any" ]; then
@@ -535,29 +539,29 @@ snortlive() {
         afpacket_path3="/usr/local/lib/daq/daq_afpacket.so"
         
         if [ -f "$afpacket_path1" ]; then
-            echo "🐛 DEBUG: Found afpacket at: $afpacket_path1" >&2
+            dbg "Found afpacket at: $afpacket_path1"
             daq_type="afpacket"
             snort_mode="IPS"
             echo "🛡️  Interface: $interface → IPS Mode (inline monitoring - can block/drop packets)" >&2
             echo "   ⚠️  IPS mode requires interface to be in promiscuous mode" >&2
         elif [ -f "$afpacket_path2" ]; then
-            echo "🐛 DEBUG: Found afpacket at: $afpacket_path2" >&2
+            dbg "Found afpacket at: $afpacket_path2"
             daq_type="afpacket"
             snort_mode="IPS"
             echo "🛡️  Interface: $interface → IPS Mode (inline monitoring - can block/drop packets)" >&2
             echo "   ⚠️  IPS mode requires interface to be in promiscuous mode" >&2
         elif [ -f "$afpacket_path3" ]; then
-            echo "🐛 DEBUG: Found afpacket at: $afpacket_path3" >&2
+            dbg "Found afpacket at: $afpacket_path3"
             daq_type="afpacket"
             snort_mode="IPS"
             echo "🛡️  Interface: $interface → IPS Mode (inline monitoring - can block/drop packets)" >&2
             echo "   ⚠️  IPS mode requires interface to be in promiscuous mode" >&2
         else
             # Fallback: physical interface but afpacket not available = IDS mode
-            echo "🐛 DEBUG: afpacket NOT FOUND at any path!" >&2
-            echo "🐛 DEBUG: Checked: $afpacket_path1" >&2
-            echo "🐛 DEBUG: Checked: $afpacket_path2" >&2
-            echo "🐛 DEBUG: Checked: $afpacket_path3" >&2
+            dbg "afpacket NOT FOUND at any path!"
+            dbg "Checked: $afpacket_path1"
+            dbg "Checked: $afpacket_path2"
+            dbg "Checked: $afpacket_path3"
             daq_type="pcap"
             snort_mode="IDS"
             echo "🛡️  Interface: $interface → IDS Mode (afpacket DAQ not found, using passive mode)" >&2
@@ -566,7 +570,7 @@ snortlive() {
     fi
     
     echo "🛡️  Snort Mode: $snort_mode (DAQ: $daq_type)" >&2  # Output to stderr so it shows in mqttlive output
-    echo "🐛 DEBUG: Final daq_type=$daq_type, snort_mode=$snort_mode" >&2
+    dbg "Final daq_type=$daq_type, snort_mode=$snort_mode"
     
     # For true inline IPS on single interface, use NFQUEUE (works with iptables)
     # For afpacket inline mode, interface must be specified as a pair (eth0:eth0 for single interface)
@@ -581,7 +585,7 @@ snortlive() {
                 # Use NFQUEUE for true inline IPS on single interface
                 daq_type="nfq"
                 daq_interface=""  # NFQUEUE doesn't use -i option
-                echo "🐛 DEBUG: SNORT_DAQ_MODE=inline detected, using NFQUEUE DAQ for inline IPS" >&2
+                dbg "SNORT_DAQ_MODE=inline detected, using NFQUEUE DAQ for inline IPS"
                 echo "✅ NFQUEUE inline mode: Packets will be BLOCKED" >&2
                 echo "⚠️  IMPORTANT: Ensure iptables NFQUEUE rules are set:" >&2
                 echo "   sudo iptables -I FORWARD -j NFQUEUE --queue-num 0" >&2
@@ -590,20 +594,20 @@ snortlive() {
             else
                 # NFQUEUE not available, use afpacket with interface pair
                 daq_interface="$interface:$interface"
-                echo "🐛 DEBUG: NFQUEUE not available, using afpacket interface pair: $daq_interface" >&2
+                dbg "NFQUEUE not available, using afpacket interface pair: $daq_interface"
                 echo "⚠️  Note: afpacket inline mode requires interface pair" >&2
             fi
         else
             # SNORT_DAQ_MODE not set to inline, use afpacket (may be passive)
             daq_interface="$interface:$interface"
-            echo "🐛 DEBUG: SNORT_DAQ_MODE not set to 'inline', using afpacket" >&2
+            dbg "SNORT_DAQ_MODE not set to 'inline', using afpacket"
             echo "⚠️  To enable true inline blocking, set: export SNORT_DAQ_MODE=inline" >&2
             echo "⚠️  Current SNORT_DAQ_MODE: ${SNORT_DAQ_MODE:-not set}" >&2
         fi
     else
         # Passive mode: use single interface
         daq_interface="$interface"
-        echo "🐛 DEBUG: IDS passive mode - using single interface: $daq_interface" >&2
+        dbg "IDS passive mode - using single interface: $daq_interface"
     fi
     
     # Build Snort command
@@ -615,8 +619,8 @@ snortlive() {
         #   --daq-var fail_open=no  → Do NOT let bad packets pass on error (prevents bypass on queue full)
         # Export SNORT_DAQ_MODE so Lua config knows we're in inline mode
         local snort_cmd="stdbuf -oL -eL sudo env PROJECT_DIR=\"$PROJECT_DIR\" CONFIG_DIR=\"$CONFIG_DIR\" SNORT_DAQ_MODE=\"inline\" $SNORT_BIN -c \"$config_file\" -A $alert_mode -k none -l \"$log_dir\" -v -Q --daq nfq --daq-mode inline --daq-var queue=0 --daq-var fail_open=no"
-        echo "🐛 DEBUG: NFQUEUE command: -Q flag added for inline mode" >&2
-        echo "🐛 DEBUG: NFQUEUE command: -Q --daq nfq --daq-mode inline --daq-var queue=0 --daq-var fail_open=no" >&2
+        dbg "NFQUEUE command: -Q flag added for inline mode"
+        dbg "NFQUEUE command: -Q --daq nfq --daq-mode inline --daq-var queue=0 --daq-var fail_open=no"
         echo "✅ Real inline IPS mode: malicious packets will be DROPPED" >&2
         echo "⚠️  CRITICAL: If log shows 'passive', Snort is NOT blocking!" >&2
     elif [ "$daq_type" = "afpacket" ] && [ "$snort_mode" = "IPS" ]; then
@@ -626,7 +630,7 @@ snortlive() {
         # IDS mode (passive) - no SNORT_DAQ_MODE export
         local snort_cmd="stdbuf -oL -eL sudo env PROJECT_DIR=\"$PROJECT_DIR\" CONFIG_DIR=\"$CONFIG_DIR\" $SNORT_BIN -c \"$config_file\" -i $daq_interface -A $alert_mode -k none -l \"$log_dir\" -v --daq $daq_type"
     fi
-    echo "🐛 DEBUG: Snort command will use: --daq $daq_type $([ "$daq_type" != "nfq" ] && echo "-i $daq_interface" || echo "--daq-mode inline")" >&2
+    dbg "Snort command will use: --daq $daq_type $([ "$daq_type" != "nfq" ] && echo "-i $daq_interface" || echo "--daq-mode inline")"
     
     # Handle PCAP output specifically
     if [ "$output_format" = "pcap" ]; then

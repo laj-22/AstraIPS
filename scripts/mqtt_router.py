@@ -17,6 +17,12 @@ import queue
 from datetime import datetime
 import re
 
+
+def _dbg(msg):
+    """Verbose diagnostics. Set ASTRAIPS_DEBUG=1 to enable."""
+    if os.environ.get("ASTRAIPS_DEBUG"):
+        print(f"DEBUG: {msg}")
+
 # Import detection state tracker for 4-stage enforcement
 try:
     from detection_state_tracker import DetectionStateTracker
@@ -433,14 +439,14 @@ class MQTTRouter:
 
             print(f"✅ MQTT Router listening on {self.host}:{self.port}")
             print("📨 NOW ACCEPTING MQTT MESSAGES")
-            print(f"🐛 DEBUG: Server socket: {self.server_socket}, running={self.running}")
+            _dbg(f"Server socket: {self.server_socket}, running={self.running}")
 
             while self.running:
                 try:
-                    print(f"🐛 DEBUG: Waiting for connection on {self.host}:{self.port}...")
+                    _dbg(f"Waiting for connection on {self.host}:{self.port}...")
                     client_socket, address = self.server_socket.accept()
                     print(f"🔌 New client connected: {address}")
-                    print(f"🐛 DEBUG: Client socket created: {client_socket}, address={address}")
+                    _dbg(f"Client socket created: {client_socket}, address={address}")
 
                     # Handle client in separate thread
                     client_thread = threading.Thread(
@@ -450,7 +456,7 @@ class MQTTRouter:
                     )
                     client_thread.daemon = True
                     client_thread.start()
-                    print(f"🐛 DEBUG: Started client handler thread for {address}")
+                    _dbg(f"Started client handler thread for {address}")
 
                 except socket.timeout:
                     # Timeout is normal, continue
@@ -458,14 +464,14 @@ class MQTTRouter:
                 except OSError as e:
                     if self.running:
                         if e.errno == 9:  # Bad file descriptor (socket closed)
-                            print(f"🐛 DEBUG: Socket closed, stopping accept loop")
+                            _dbg(f"Socket closed, stopping accept loop")
                             break
                         else:
                             print(f"❌ Error accepting connection (errno {e.errno}): {e}")
                             import traceback
                             traceback.print_exc()
                     else:
-                        print(f"🐛 DEBUG: Not running, exiting accept loop")
+                        _dbg(f"Not running, exiting accept loop")
                         break
                 except Exception as e:
                     if self.running:
@@ -473,19 +479,19 @@ class MQTTRouter:
                         import traceback
                         traceback.print_exc()
                     else:
-                        print(f"🐛 DEBUG: Not running, exiting accept loop")
+                        _dbg(f"Not running, exiting accept loop")
                         break
 
         except OSError as e:
             if e.errno == 92:  # Protocol not available
                 print(f"❌ CRITICAL: [Errno 92] Protocol not available")
-                print(f"🐛 DEBUG: This error occurs when trying to set IPv6 options on IPv4 socket")
-                print(f"🐛 DEBUG: Error at: bind() or listen() call")
+                _dbg(f"This error occurs when trying to set IPv6 options on IPv4 socket")
+                _dbg(f"Error at: bind() or listen() call")
                 import traceback
-                print(f"🐛 DEBUG: Full traceback:")
+                _dbg(f"Full traceback:")
                 traceback.print_exc()
-                print(f"🐛 DEBUG: Host={self.host}, Port={self.port}")
-                print(f"🐛 DEBUG: Socket type: {type(self.server_socket) if hasattr(self, 'server_socket') else 'NOT CREATED'}")
+                _dbg(f"Host={self.host}, Port={self.port}")
+                _dbg(f"Socket type: {type(self.server_socket) if hasattr(self, 'server_socket') else 'NOT CREATED'}")
             else:
                 print(f"❌ Server error (OSError {e.errno}): {e}")
                 import traceback
@@ -495,19 +501,19 @@ class MQTTRouter:
             import traceback
             traceback.print_exc()
         finally:
-            print(f"🐛 DEBUG: Entering finally block, running={self.running}")
+            _dbg(f"Entering finally block, running={self.running}")
             self.stop()
     
     def stop(self):
         """Stop the MQTT router"""
         print("🛑 Stopping MQTT Router...")
-        print(f"🐛 DEBUG: stop() called, running={self.running}")
+        _dbg(f"stop() called, running={self.running}")
         self.running = False
         if self.server_socket:
             try:
-                print(f"🐛 DEBUG: Closing server socket...")
+                _dbg(f"Closing server socket...")
                 self.server_socket.close()
-                print(f"🐛 DEBUG: Server socket closed")
+                _dbg(f"Server socket closed")
             except Exception as e:
                 print(f"⚠️  Error closing server socket: {e}")
                 import traceback
@@ -515,15 +521,15 @@ class MQTTRouter:
         # Close MAC scanner SSH connection
         if self.mac_scanner:
             try:
-                print(f"🐛 DEBUG: Closing MAC scanner...")
+                _dbg(f"Closing MAC scanner...")
                 self.mac_scanner.close()
-                print(f"🐛 DEBUG: MAC scanner closed")
+                _dbg(f"MAC scanner closed")
             except Exception as e:
                 print(f"⚠️  Error closing MAC scanner: {e}")
                 import traceback
                 traceback.print_exc()
         print("✅ MQTT Router stopped")
-        print(f"🐛 DEBUG: stop() completed")
+        _dbg(f"stop() completed")
     
     def handle_client(self, client_socket, address):
         """Handle individual client connections"""
@@ -531,13 +537,13 @@ class MQTTRouter:
         connection_id = f"{client_ip}:{client_port}:{time.time()}"
         mac_address = None
         
-        print(f"🐛 DEBUG: handle_client started for {address}, connection_id={connection_id}")
+        _dbg(f"handle_client started for {address}, connection_id={connection_id}")
         
         # Initialize MAC scanner lazily (after socket is set up)
         if MAC_SCANNER_AVAILABLE and self.mac_scanner is None:
             try:
                 self.mac_scanner = MACBasedScanner()
-                print(f"🐛 DEBUG: MAC scanner initialized lazily")
+                _dbg(f"MAC scanner initialized lazily")
             except Exception as e:
                 print(f"⚠️  MAC scanner initialization failed: {e}")
                 self.mac_scanner = None
@@ -546,7 +552,7 @@ class MQTTRouter:
         if self.mac_scanner:
             try:
                 mac_address = self.mac_scanner.get_mac_from_ip_cached(client_ip)
-                print(f"🐛 DEBUG: MAC address for {client_ip}: {mac_address}")
+                _dbg(f"MAC address for {client_ip}: {mac_address}")
             except Exception as e:
                 print(f"⚠️  Error getting MAC address: {e}")
         
@@ -554,7 +560,7 @@ class MQTTRouter:
         if SYSTEM_MONITOR_ENABLED and SYSTEM_MONITOR:
             try:
                 SYSTEM_MONITOR.record_connection_start(connection_id, mac_address, client_ip, client_port)
-                print(f"🐛 DEBUG: Recorded connection start in database")
+                _dbg(f"Recorded connection start in database")
             except Exception as e:
                 print(f"⚠️  Error recording connection start: {e}")
         disconnect_reason = "Normal Disconnect"
@@ -564,13 +570,13 @@ class MQTTRouter:
                 incomplete_data = b''
                 while self.running:
                     try:
-                        print(f"🐛 DEBUG: Waiting for data from {address}...", flush=True)
+                        _dbg(f"Waiting for data from {address}...")
                         data = client_socket.recv(4096)
                         if not data:
                             disconnect_reason = "Client Closed Connection"
-                            print(f"🐛 DEBUG: No data received (empty), closing connection for {address}")
+                            _dbg(f"No data received (empty), closing connection for {address}")
                             break
-                        print(f"🐛 DEBUG: Received {len(data)} bytes from {address}")
+                        _dbg(f"Received {len(data)} bytes from {address}")
 
                         # Add new data to any incomplete data from previous recv
                         data = incomplete_data + data
@@ -601,7 +607,7 @@ class MQTTRouter:
                             packet_type = packet[0] & 0xF0
                             
                             # DEBUG: Print ALL packet types to see what we are receiving
-                            print(f"🐛 DEBUG: Packet received - Type: 0x{packet_type:02X} (Raw: 0x{packet[0]:02X}), Len: {len(packet)}", flush=True)
+                            _dbg(f"Packet received - Type: 0x{packet_type:02X} (Raw: 0x{packet[0]:02X}), Len: {len(packet)}")
                             
                             packet_type_name = {
                                 0x10: "CONNECT",
@@ -747,7 +753,7 @@ class MQTTRouter:
                                 try:
                                     topic, message, qos_level, retain_flag, dup_flag = self.parse_publish(packet)
                                     print(f"   🔍 Parsed: topic='{topic}', message_length={len(message) if message else 0}, QoS={qos_level}, retain={retain_flag}, dup={dup_flag}", flush=True)
-                                    print(f"   🐛 DEBUG: topic type={type(topic)}, message type={type(message)}, topic bool={bool(topic)}, message bool={bool(message)}", flush=True)
+                                    _dbg(f"topic type={type(topic)}, message type={type(message)}, topic bool={bool(topic)}, message bool={bool(message)}")
                                     # Log MQTT PUBLISH to database
                                     if DB_LOGGING_ENABLED and DB_LOGGER:
                                         try:
@@ -810,7 +816,7 @@ class MQTTRouter:
                                     client_ip, client_port = address
                                     
                                     # Check if we have valid topic and message
-                                    print(f"   🐛 DEBUG: Checking topic and message - topic='{topic}' (len={len(topic) if topic else 0}), message='{str(message)[:50] if message else None}' (type={type(message)})", flush=True)
+                                    _dbg(f"Checking topic and message - topic='{topic}' (len={len(topic) if topic else 0}), message='{str(message)[:50] if message else None}' (type={type(message)})")
                                     
                                     if topic and message is not None and str(message).strip():
                                         print(f"   ✅ Topic and message are valid, proceeding to queue", flush=True)
@@ -939,17 +945,17 @@ class MQTTRouter:
                             break
         except socket.timeout:
             disconnect_reason = "Socket Timeout"
-            print(f"🐛 DEBUG: Socket timeout for {address} (normal), closing connection")
+            _dbg(f"Socket timeout for {address} (normal), closing connection")
         except socket.error as e:
             if e.errno == 104:  # Connection reset by peer
                 disconnect_reason = "Connection Reset by Peer"
                 print(f"🔌 Client {address} disconnected (connection reset)")
             elif e.errno == 107:  # Transport endpoint is not connected
                 disconnect_reason = "Transport Not Connected"
-                print(f"🐛 DEBUG: Transport endpoint not connected for {address}")
+                _dbg(f"Transport endpoint not connected for {address}")
             elif e.errno == 9:  # Bad file descriptor
                 disconnect_reason = "Bad File Descriptor"
-                print(f"🐛 DEBUG: Bad file descriptor for {address}")
+                _dbg(f"Bad file descriptor for {address}")
             else:
                 disconnect_reason = f"Socket Error: {e.errno}"
                 print(f"⚠️  Socket error for {address} (errno {e.errno}): {e}")
@@ -970,7 +976,7 @@ class MQTTRouter:
                     print(f"⚠️  Error recording error to database: {db_err}")
         except KeyboardInterrupt:
             disconnect_reason = "Server Shutdown"
-            print(f"🐛 DEBUG: KeyboardInterrupt in handle_client for {address}")
+            _dbg(f"KeyboardInterrupt in handle_client for {address}")
             raise
         finally:
             self.remove_subscriber(client_socket)
@@ -1693,12 +1699,12 @@ class MQTTRouter:
     def parse_subscribe(self, data):
         """Parse MQTT SUBSCRIBE packet to extract topic"""
         # Debug: Print hex dump of the packet
-        print(f"🐛 DEBUG: SUBSCRIBE Raw Bytes: {data.hex()}")
+        _dbg(f"SUBSCRIBE Raw Bytes: {data.hex()}")
         
         # Relaxed length check (Fixed header 2 + Packet ID 2 + Topic Len 2 + Topic 1 + QoS 1 = 8 bytes minimum)
         # But let's be safer and allow slightly smaller for debugging
         if len(data) < 5:
-            print(f"🐛 DEBUG: SUBSCRIBE packet too short ({len(data)} bytes)")
+            _dbg(f"SUBSCRIBE packet too short ({len(data)} bytes)")
             return ""
         
         try:
@@ -1708,14 +1714,14 @@ class MQTTRouter:
             
             # Packet Identifier (2 bytes)
             if pos + 2 > len(data):
-                print(f"🐛 DEBUG: SUBSCRIBE packet too short for Packet ID (pos={pos}, len={len(data)})")
+                _dbg(f"SUBSCRIBE packet too short for Packet ID (pos={pos}, len={len(data)})")
                 return ""
             packet_id = (data[pos] << 8) | data[pos + 1]
             pos += 2 
             
             # MQTT 5.0 Properties Length (Variable Byte Integer)
             if pos + 2 > len(data):
-                print(f"🐛 DEBUG: SUBSCRIBE packet too short for Topic Len (pos={pos}, len={len(data)})")
+                _dbg(f"SUBSCRIBE packet too short for Topic Len (pos={pos}, len={len(data)})")
                 return ""
                 
             topic_len = (data[pos] << 8) | data[pos + 1]
@@ -1723,7 +1729,7 @@ class MQTTRouter:
             # Sanity check: If topic_len looks huge (e.g. > remaining packet size), 
             # we might be misinterpreting MQTT 5.0 properties as topic length.
             if topic_len > len(data) - pos:
-                print(f"🐛 DEBUG: Topic length {topic_len} > remaining data ({len(data)-pos}). Possible MQTT 5.0 properties?")
+                _dbg(f"Topic length {topic_len} > remaining data ({len(data)-pos}). Possible MQTT 5.0 properties?")
                 # Try skipping one byte (Property Length = 0)
                 # pos += 1
                 # topic_len = (data[pos] << 8) | data[pos + 1]
@@ -1731,10 +1737,10 @@ class MQTTRouter:
             pos += 2
             
             if pos + topic_len > len(data):
-                print(f"🐛 DEBUG: SUBSCRIBE packet too short for Topic (pos={pos}, topic_len={topic_len}, len={len(data)})")
+                _dbg(f"SUBSCRIBE packet too short for Topic (pos={pos}, topic_len={topic_len}, len={len(data)})")
                 return ""
             topic = data[pos:pos + topic_len].decode('utf-8', errors='ignore')
-            print(f"🐛 DEBUG: Successfully parsed SUBSCRIBE topic: '{topic}'")
+            _dbg(f"Successfully parsed SUBSCRIBE topic: '{topic}'")
             return topic
         except Exception as e:
             print(f"❌ Error parsing SUBSCRIBE packet: {e}")

@@ -42,7 +42,9 @@ debug_print(f"Initial sys.path: {sys.path}")
 debug_print(f"PYTHONPATH env: {os.environ.get('PYTHONPATH', 'NOT SET')}")
 
 # Add user site-packages to path for global installs
-user_site = os.path.expanduser("~/.local/lib/python3.11/site-packages")
+user_site = os.path.expanduser(
+    f"~/.local/lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+)
 debug_print(f"User site-packages: {user_site}")
 debug_print(f"User site exists: {os.path.exists(user_site)}")
 

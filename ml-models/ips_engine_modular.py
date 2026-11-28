@@ -3,7 +3,9 @@ import sys
 import os
 
 # CRITICAL: Add user site-packages to sys.path FIRST (before any imports that need global packages)
-user_site = os.path.expanduser("~/.local/lib/python3.11/site-packages")
+user_site = os.path.expanduser(
+    f"~/.local/lib/python{sys.version_info.major}.{sys.version_info.minor}/site-packages"
+)
 if os.path.exists(user_site) and user_site not in sys.path:
     sys.path.insert(0, user_site)
 
