@@ -72,7 +72,8 @@ echo -e "   Architecture: ${GREEN}$ARCH${NC}"
 # Detect if this is a Raspberry Pi
 IS_PI=false
 if [ -f /proc/device-tree/model ]; then
-    MODEL=$(cat /proc/device-tree/model 2>/dev/null)
+    # device-tree strings are NUL-terminated
+    MODEL=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null)
     if [[ "$MODEL" == *"Raspberry"* ]]; then
         IS_PI=true
         echo -e "   Device: ${GREEN}$MODEL${NC}"
@@ -102,18 +103,55 @@ echo -e "${BLUE}[2/8]${NC} Installing system packages..."
 
 sudo apt update
 
-# Build dependencies for Snort3
+# Build dependencies for Snort3.
+# apt install is all-or-nothing and package names differ across the supported
+# distributions, so resolve the list against this machine's archive first and
+# install what is available.
 echo "   Installing build dependencies..."
-sudo apt install -y \
-    build-essential cmake git pkg-config flex bison \
-    libtool autoconf automake \
-    libpcap-dev libpcre2-dev libpcre3-dev $DNET_PKG \
-    libhwloc-dev libluajit-5.1-dev luajit \
-    libssl-dev zlib1g-dev liblzma-dev liblz4-dev \
-    libnghttp2-dev libunwind-dev libfl-dev \
-    libnetfilter-queue-dev libnetfilter-queue1 \
-    libmnl-dev libnfnetlink-dev \
+BUILD_PKGS="build-essential cmake git pkg-config flex bison
+    libtool autoconf automake
+    libpcap-dev libpcre2-dev libpcre3-dev $DNET_PKG
+    libhwloc-dev libluajit-5.1-dev luajit
+    libssl-dev zlib1g-dev liblzma-dev liblz4-dev
+    libnghttp2-dev libunwind-dev libfl-dev
+    libnetfilter-queue-dev libnetfilter-queue1
+    libmnl-dev libnfnetlink-dev"
+
+AVAILABLE=""
+SKIPPED=""
+for pkg in $BUILD_PKGS; do
+    if apt-cache policy "$pkg" 2>/dev/null | grep -qE '^  Candidate: [^(]'; then
+        AVAILABLE="$AVAILABLE $pkg"
+    else
+        SKIPPED="$SKIPPED $pkg"
+    fi
+done
+[ -n "$SKIPPED" ] && echo -e "   ${YELLOW}not in this archive, skipping:${NC}$SKIPPED"
+
+if ! sudo DEBIAN_FRONTEND=noninteractive apt install -y $AVAILABLE; then
+    echo -e "   ${RED}apt failed installing build dependencies${NC}"
+    echo "   Re-run manually to see why:  sudo apt install$AVAILABLE"
+    exit 1
+fi
+
+# The Snort3 and libdaq builds cannot start without these.
+MISSING_CRITICAL=""
+for tool in git cmake make pkg-config; do
+    command -v "$tool" >/dev/null 2>&1 || MISSING_CRITICAL="$MISSING_CRITICAL $tool"
+done
+if [ -n "$MISSING_CRITICAL" ]; then
+    echo -e "   ${RED}Required build tools missing:$MISSING_CRITICAL${NC}"
+    echo "   Install them and re-run:  sudo apt install$MISSING_CRITICAL"
+    exit 1
+fi
+echo -e "   ${GREEN}build tools present: git, cmake, make, pkg-config${NC}"
+
+# mqttlive invokes tcpdump for the per-session capture; tshark reads it back.
+echo "   Installing packet-capture tools..."
+sudo DEBIAN_FRONTEND=noninteractive apt install -y \
+    tcpdump tshark \
     2>/dev/null || true
+command -v tcpdump >/dev/null || echo "   WARNING: tcpdump missing - session pcap capture will not work"
 
 # Python packages via apt (system packages)
 echo "   Installing Python system packages..."
@@ -154,42 +192,63 @@ else
     PIP_FLAGS=""
 fi
 
-# First, ensure compatible numpy version (TF 2.x needs numpy<2)
-echo "   Installing compatible NumPy version..."
-pip3 install $PIP_FLAGS "numpy<2" 2>/dev/null || true
+# Current TensorFlow requires numpy >= 1.26, so keep the installed version.
+echo "   Checking NumPy..."
+python3 -c "import numpy" 2>/dev/null \
+    && echo "   NumPy $(python3 -c 'import numpy; print(numpy.__version__)') already present" \
+    || pip3 install $PIP_FLAGS numpy
 
-# Install tensorflow-lite for Pi or full tensorflow for other systems
+# The detection engine imports `tensorflow`, so install the full package.
+# Current releases publish aarch64 wheels, including for Python 3.13.
 if [ "$IS_PI" = true ] || [ "$ARCH" = "aarch64" ]; then
-    echo "   Detected ARM64 - Installing TensorFlow Lite..."
-    
-    # Try tflite-runtime first (lighter)
-    pip3 install $PIP_FLAGS tflite-runtime 2>/dev/null && \
-        echo -e "${GREEN}   ✅ TFLite Runtime installed${NC}" || \
-        echo "   ⚠️ TFLite install failed, trying full TensorFlow..."
-    
-    # Try full tensorflow if tflite fails
-    if ! python3 -c "import tflite_runtime" 2>/dev/null; then
-        pip3 install $PIP_FLAGS "tensorflow<2.16" 2>/dev/null && \
-            echo -e "${GREEN}   ✅ TensorFlow installed${NC}" || \
-            echo "   ⚠️ TensorFlow install may have issues on ARM"
+    echo "   Detected ARM64 - installing TensorFlow (aarch64 wheels)..."
+    if pip3 install $PIP_FLAGS tensorflow; then
+        echo -e "${GREEN}   ✅ TensorFlow installed${NC}"
+    else
+        echo "   ⚠️ TensorFlow unavailable; falling back to the LiteRT runtime"
+        # LiteRT can serve the .tflite model where TensorFlow is unavailable.
+        pip3 install $PIP_FLAGS ai-edge-litert \
+            && echo -e "${GREEN}   ✅ LiteRT installed (tflite model only)${NC}" \
+            || echo -e "${YELLOW}   ⚠️ No ML runtime installed - heuristic detection only${NC}"
     fi
 else
     echo "   Installing TensorFlow..."
-    pip3 install $PIP_FLAGS "tensorflow<2.16" 2>/dev/null && \
-        echo -e "${GREEN}   ✅ TensorFlow installed${NC}" || {
+    if pip3 install $PIP_FLAGS tensorflow; then
+        echo -e "${GREEN}   ✅ TensorFlow installed${NC}"
+    else
         echo "   ⚠️ TensorFlow install failed, trying tensorflow-cpu..."
-        pip3 install $PIP_FLAGS "tensorflow-cpu<2.16" 2>/dev/null && \
-            echo -e "${GREEN}   ✅ TensorFlow CPU installed${NC}" || \
-            echo "   ⚠️ Could not install TensorFlow"
-    }
+        pip3 install $PIP_FLAGS tensorflow-cpu \
+            && echo -e "${GREEN}   ✅ TensorFlow CPU installed${NC}" \
+            || echo -e "${YELLOW}   ⚠️ Could not install TensorFlow${NC}"
+    fi
 fi
 
 # Install other ML dependencies
 echo "   Installing additional ML packages..."
 pip3 install $PIP_FLAGS scikit-learn 2>/dev/null || true
 
-# Ensure paho-mqtt is available (backup if apt didn't install it)
-pip3 install $PIP_FLAGS paho-mqtt 2>/dev/null || true
+# requirements.txt is the authoritative list of what the components import.
+echo "   Installing declared requirements..."
+if [ -f "$PROJECT_DIR/requirements.txt" ]; then
+    pip3 install $PIP_FLAGS -r "$PROJECT_DIR/requirements.txt" \
+        || echo -e "${YELLOW}   ⚠️ Some requirements failed; see above${NC}"
+else
+    # Fall back to the names the runtime cannot start without
+    pip3 install $PIP_FLAGS paho-mqtt paramiko netifaces psutil scapy || true
+fi
+
+# These are imported unconditionally by the running components.
+MISSING_PY=""
+for mod in "paho.mqtt.client:paho-mqtt" "paramiko:paramiko" "psutil:psutil"; do
+    m="${mod%%:*}"; pkg="${mod##*:}"
+    python3 -c "import $m" 2>/dev/null || MISSING_PY="$MISSING_PY $pkg"
+done
+if [ -n "$MISSING_PY" ]; then
+    echo -e "${YELLOW}   ⚠️ Still missing:$MISSING_PY${NC}"
+    echo "      Install with: pip3 install $PIP_FLAGS$MISSING_PY"
+else
+    echo -e "${GREEN}   ✅ runtime python deps present (paho-mqtt, paramiko, psutil)${NC}"
+fi
 
 # Verify TensorFlow installation
 echo ""

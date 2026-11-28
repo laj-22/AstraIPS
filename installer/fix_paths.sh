@@ -19,6 +19,9 @@ echo ""
 # Get current user's home directory
 USER_HOME="$HOME"
 USER_NAME="$(whoami)"
+# Interpreter version on this machine
+PY_VER="$(python3 -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")' 2>/dev/null || echo 3)"
+echo "   Python version: $PY_VER"
 
 # Function to replace paths in a file
 fix_paths_in_file() {
@@ -27,16 +30,27 @@ fix_paths_in_file() {
         return
     fi
     
-    # Skip binary files
-    if file "$file" | grep -q "executable\|binary\|data"; then
+    # Skip this script: its own patterns contain the strings it searches for.
+    if [ "$(readlink -f "$file")" = "$(readlink -f "${BASH_SOURCE[0]}")" ]; then
         return
     fi
+
+    # Rewrite text files only; skip real binaries.
+    case "$(file -b --mime-type "$file" 2>/dev/null)" in
+        text/*|application/json|application/x-shellscript|inode/x-empty) : ;;
+        *) return ;;
+    esac
     
     echo "   Fixing: $file"
     
     # Replace common hardcoded paths
     sed -i "s|/home/lujain/Desktop/snort3|$PROJECT_DIR|g" "$file" 2>/dev/null || true
     sed -i "s|/home/lujain|$USER_HOME|g" "$file" 2>/dev/null || true
+    # Reference deployments also use /home/kali
+    sed -i "s|/home/kali/snort3|$PROJECT_DIR|g" "$file" 2>/dev/null || true
+    sed -i "s|/home/kali|$USER_HOME|g" "$file" 2>/dev/null || true
+    # Normalise the interpreter version in user site-packages paths
+    sed -i "s|/\.local/lib/python3\.1[0-9]/site-packages|/.local/lib/python$PY_VER/site-packages|g" "$file" 2>/dev/null || true
     sed -i "s|/usr/local/mqttlive|$PROJECT_DIR|g" "$file" 2>/dev/null || true
     sed -i "s|/opt/snort3|$PROJECT_DIR|g" "$file" 2>/dev/null || true
     sed -i "s|/usr/local/snort3|$PROJECT_DIR|g" "$file" 2>/dev/null || true
@@ -47,8 +61,11 @@ fix_paths_in_file() {
     # Fix pi_migration_files references to pi-deployment
     sed -i "s|pi_migration_files|pi-deployment|g" "$file" 2>/dev/null || true
     
-    # Fix "router config" (with space) to "router-config" (with hyphen)
-    sed -i "s|router config|router-config|g" "$file" 2>/dev/null || true
+    # "router config" -> "router-config", anchored to paths and quoted names
+    # so ordinary prose is left alone.
+    sed -i "s|router config/|router-config/|g" "$file" 2>/dev/null || true
+    sed -i "s|\"router config\"|\"router-config\"|g" "$file" 2>/dev/null || true
+    sed -i "s|'router config'|'router-config'|g" "$file" 2>/dev/null || true
     
     # Fix ML directory references
     sed -i "s|ML related things files|ml-models|g" "$file" 2>/dev/null || true

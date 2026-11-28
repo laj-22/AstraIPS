@@ -89,8 +89,16 @@ fi
 
 # Check 5: Mosquitto
 echo -n "Checking Mosquitto... "
-if command -v mosquitto &> /dev/null; then
-    echo -e "${GREEN}✅ Installed${NC}"
+# The broker daemon lives in /usr/sbin, which is not on a normal user's PATH,
+# so also check the usual locations and the service state.
+if command -v mosquitto &> /dev/null \
+   || [ -x /usr/sbin/mosquitto ] || [ -x /usr/local/sbin/mosquitto ] \
+   || systemctl is-active --quiet mosquitto 2>/dev/null; then
+    if systemctl is-active --quiet mosquitto 2>/dev/null; then
+        echo -e "${GREEN}✅ Installed and running${NC}"
+    else
+        echo -e "${GREEN}✅ Installed (service not running; mqttlive starts it)${NC}"
+    fi
 else
     echo -e "${YELLOW}⚠️  NOT FOUND (MQTT features may not work)${NC}"
     echo "   Run: sudo apt install mosquitto mosquitto-clients"
