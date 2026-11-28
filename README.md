@@ -9,7 +9,13 @@
 </p>
 
 <p align="center">
-  <strong>📄 Published in <a href="https://ieeexplore.ieee.org/document/11811366">IEEE Access</a></strong>
+  <strong>📄 Published research —
+  <a href="https://ieeexplore.ieee.org/document/11811366">Read the paper on IEEE Access →</a></strong>
+</p>
+
+<p align="center">
+  <em>The design, dataset engineering and evaluation behind this system are
+  documented in full in the paper.</em>
 </p>
 
 <p align="center">
