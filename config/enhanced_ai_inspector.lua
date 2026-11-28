@@ -335,7 +335,7 @@ end
 
 function EnhancedAiInspector:eval(p, buffer)
     -- Main evaluation function called by Snort for each packet
-    -- 🐛 DEBUG: IPS debugging enabled
+    -- IPS debugging enabled
     local debug_log_file = "/tmp/snort_ips_debug.log"
     local function debug_log(msg)
         local f = io.open(debug_log_file, "a")

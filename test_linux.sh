@@ -4,8 +4,9 @@
 # Usage: ./test_linux.sh
 
 # Configuration
-BROKER_IP="192.168.8.195"
-BROKER_PORT="1883"
+# Override for a remote broker, e.g. BROKER_IP=192.0.2.10 ./test_linux.sh
+BROKER_IP="${BROKER_IP:-127.0.0.1}"
+BROKER_PORT="${BROKER_PORT:-1883}"
 TOPIC="test/commands"  # Unified topic for all commands
 DELAY_BETWEEN_COMMANDS=5  # seconds (increased to prevent crashes)
 INITIAL_DELAY=15  # seconds before starting

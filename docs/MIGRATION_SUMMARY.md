@@ -87,7 +87,7 @@ AstraIPS/
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/YourUsername/AstraIPS.git
+git clone https://github.com/laj-22/AstraIPS.git
 cd AstraIPS
 
 # 2. Run the installer

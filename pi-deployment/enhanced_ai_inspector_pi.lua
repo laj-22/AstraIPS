@@ -275,7 +275,7 @@ end
 
 function EnhancedAiInspector:eval(p, buffer)
     -- Main evaluation function called by Snort for each packet
-    -- 🐛 DEBUG: IPS debugging enabled
+    -- IPS debugging enabled
     local debug_log_file = "/tmp/snort_ips_debug.log"
     local function debug_log(msg)
         local f = io.open(debug_log_file, "a")
@@ -416,7 +416,7 @@ function EnhancedAiInspector:eval(p, buffer)
                 )
                 
                 debug_log(string.format("STAGE 3: CALLING drop() - %s", drop_msg))
-                debug_log("🐛 IPS DEBUG: drop() function called - packet should be BLOCKED")
+                debug_log("IPS: drop() function called - packet should be BLOCKED")
                 
                 -- Drop the packet in inline IPS mode
                 drop({

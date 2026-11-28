@@ -706,7 +706,7 @@ class SystemMonitor:
                 self._collect_network_interface_metrics()  # Includes TCP states, protocols, ports, ARP
                 self._collect_topology_changes()  # Track network changes
                 self.update_device_metrics()  # Update device metrics periodically
-                self.update_topic_metrics()   # Update topic metrics periodically
+                # topic_metrics is populated by the MQTT router.
                 time.sleep(self.interval)
             except Exception as e:
                 print(f"❌ Error in monitor loop: {e}")
@@ -1388,10 +1388,26 @@ class SystemMonitor:
                 try:
                     print(f"🔒 Starting blocking task for MAC={mac}, IP={ip}")
                     
-                    # WHITELIST CHECK: Prevent blocking the admin IP
+                    # Never block the administrator's own machine. Callers may
+                    # supply a MAC, an IP or both, so match on either.
                     admin_ip = os.environ.get('ADMIN_IP')
-                    if admin_ip and ip and ip == admin_ip:
-                        print(f"🛡️  WHITELIST: Skipping block for Admin IP {ip}")
+                    admin_mac = (os.environ.get('ADMIN_MAC') or '').strip().lower()
+                    if admin_ip and not admin_mac:
+                        try:
+                            _n = subprocess.run(
+                                ['ip', 'neigh', 'show', admin_ip],
+                                capture_output=True, text=True, timeout=3
+                            ).stdout.split()
+                            if 'lladdr' in _n:
+                                admin_mac = _n[_n.index('lladdr') + 1].strip().lower()
+                        except Exception:
+                            pass
+                    _ip_is_admin = bool(ip and admin_ip and ip == admin_ip)
+                    _mac_is_admin = bool(mac and admin_mac and mac.strip().lower() == admin_mac)
+                    if _ip_is_admin or _mac_is_admin:
+                        print(f"🛡️  WHITELIST: Skipping block for admin "
+                              f"(ip={ip or admin_ip}, mac={mac or admin_mac})")
+                        ip = ip or admin_ip
                         
                         # Log whitelist event so it shows in display
                         try:
@@ -1415,10 +1431,6 @@ class SystemMonitor:
                         finally:
                             if 'conn' in locals(): conn.close()
                         return
-                    
-                    if admin_ip and mac:
-                        # Also check if MAC resolves to admin IP (optional, but good for safety)
-                        pass
                     
                     # If MAC is missing but IP is provided, fallback to IP blocking
                     if not mac and ip:
@@ -1548,6 +1560,33 @@ class SystemMonitor:
         except:
             return False
     
+    def _init_blocked_mac_table(self):
+        """Create the blocked-MAC audit table if it does not exist.
+
+        iptables remains the source of truth for whether a MAC is blocked;
+        this table records the history.
+        """
+        try:
+            conn = sqlite3.connect(self.db_path, timeout=5)
+            conn.execute('''
+                CREATE TABLE IF NOT EXISTS blocked_mac_addresses (
+                    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                    mac_address     TEXT NOT NULL,
+                    device_ip       TEXT,
+                    blocked_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    reason          TEXT,
+                    stage           INTEGER,
+                    detection_count INTEGER DEFAULT 0,
+                    is_active       INTEGER DEFAULT 1
+                )
+            ''')
+            conn.execute('CREATE INDEX IF NOT EXISTS idx_blocked_mac '
+                         'ON blocked_mac_addresses(mac_address)')
+            conn.commit()
+            conn.close()
+        except Exception as e:
+            print(f"⚠️  Could not init blocked_mac_addresses table: {e}")
+
     def get_blocked_macs(self):
         """Get list of all blocked MAC addresses with their IPs"""
         try:

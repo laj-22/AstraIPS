@@ -1,10 +1,15 @@
 # 🛡️ AstraIPS - AI-Driven Intrusion Prevention System for IoT/MQTT Networks
 
 <p align="center">
+  <a href="https://ieeexplore.ieee.org/document/11811366"><img src="https://img.shields.io/badge/Published-IEEE%20Access-00629B" alt="Published in IEEE Access"></a>
   <img src="https://img.shields.io/badge/Platform-Raspberry%20Pi%205-red" alt="Platform">
   <img src="https://img.shields.io/badge/Python-3.11+-blue" alt="Python">
   <img src="https://img.shields.io/badge/Snort-3.10.0.0-green" alt="Snort">
   <img src="https://img.shields.io/badge/License-Non--Commercial-orange" alt="License">
+</p>
+
+<p align="center">
+  <strong>📄 Published in <a href="https://ieeexplore.ieee.org/document/11811366">IEEE Access</a></strong>
 </p>
 
 <p align="center">
@@ -21,8 +26,6 @@
 ---
 
 ## 📋 Table of Contents
-
-## Table of Contents
 
 1. [🎯 Overview](#-overview)
    - [The Problem](#the-problem)
@@ -45,8 +48,9 @@
 8. [Usage](#-usage)
 9. [Project Structure](#-project-structure)
 10. [Troubleshooting](#-troubleshooting)
-11. [Acknowledgments](#-acknowledgments)
-12. [License](#-license)
+11. [Citation](#-citation)
+12. [Acknowledgments](#-acknowledgments)
+13. [License](#-license)
 
 ## 🎯 Overview
 
@@ -283,7 +287,7 @@ Tested on **Raspberry Pi 5 (16GB)** with 7 concurrent devices:
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/YourUsername/AstraIPS.git
+git clone https://github.com/laj-22/AstraIPS.git
 cd AstraIPS
 
 # 2. Run the installer (installs Snort3, libdaq, Python packages)
@@ -456,6 +460,12 @@ AstraIPS/
 
 ## 🔧 Troubleshooting
 
+Run the verifier first — it checks every component and names anything missing:
+
+```bash
+./installer/verify_install.sh
+```
+
 ### Common Issues
 
 | Issue | Solution |
@@ -463,8 +473,34 @@ AstraIPS/
 | `snort: command not found` | `export PATH=$PATH:/usr/local/bin` |
 | `libdaq.so.3: cannot open` | `sudo ldconfig` |
 | `Permission denied` | `sudo setcap cap_net_raw,cap_net_admin=eip /usr/local/bin/snort` |
-| `NFQ module not found` | Rebuild libdaq with `libnetfilter-queue-dev` installed |
-| `TensorFlow not found` | Use pyenv with Python 3.10 (see docs/TROUBLESHOOTING.md) |
+| `NFQ module not found` | `sudo apt install libnetfilter-queue-dev libmnl-dev`, then re-run the installer |
+| Snort reports `passive` instead of `inline` | Traffic is inspected but not blocked. Check `snort --daq-list \| grep nfq` |
+| `TensorFlow not available` | `pip3 install --break-system-packages tensorflow` |
+| TFLite model falls back to Keras | Expected on ARM64; the same model is used and detection is unaffected |
+| A Python module is reported missing | `pip3 install --break-system-packages -r requirements.txt` |
+| Capture file is 24 bytes | Valid file, no matching traffic yet — capture is filtered to the MQTT ports |
+| Clients cannot connect | The MQTT router listens on port **1889** |
+
+> 📖 **[Full troubleshooting guide →](docs/TROUBLESHOOTING.md)** — installation,
+> Snort and libdaq, the Python environment, the model, packet capture, router
+> scanning and diagnostics.
+
+### Running over SSH
+
+AstraIPS enforces inline and blocks offending devices by MAC address. Identify
+your own machine so it is never blocked:
+
+```bash
+sudo env ADMIN_IP=<your-ip> ADMIN_MAC=<your-mac> ./mqttlive eth0
+```
+
+The startup output confirms it:
+
+```
+Admin IP detected: 192.0.2.50 - Whitelisted from blocking
+```
+
+For verbose diagnostics, set `ASTRAIPS_DEBUG=1`.
 
 ### Verification Commands
 
@@ -481,6 +517,18 @@ python3 -c "import pandas, numpy, scapy, paho.mqtt; print('OK')"
 ```
 
 See `docs/TROUBLESHOOTING.md` for detailed solutions.
+
+---
+
+## 📑 Citation
+
+This work is **published in IEEE Access**:
+
+**🔗 https://ieeexplore.ieee.org/document/11811366**
+
+If you use AstraIPS in academic work, please cite the published article. The
+full citation, including volume, pages and DOI, is available from IEEE Xplore
+via the link above, which also provides ready-to-use BibTeX and RIS exports.
 
 ---
 

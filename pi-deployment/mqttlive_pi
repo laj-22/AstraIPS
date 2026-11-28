@@ -644,7 +644,7 @@ case "$MODE" in
             echo "✅ Starting MQTT Message Splitter..."
             echo "📁 Database will be saved to: $SESSION_LOG_DIR/session.db"
             if [ "$DEBUG_MODE" = true ]; then
-                echo "🐛 DEBUG MODE: Running mqtt_router.py in the foreground..."
+                echo "DEBUG MODE: Running mqtt_router.py in the foreground..."
                 SESSION_LOG_DIR="$SESSION_LOG_DIR" python3 mqtt_router.py --host 127.0.0.1 --port 1883
             else
                 SESSION_LOG_DIR="$SESSION_LOG_DIR" python3 mqtt_router.py --host 127.0.0.1 --port 1883 &
@@ -673,7 +673,7 @@ case "$MODE" in
             echo "✅ Starting MQTT Message Splitter..."
             echo "📁 Database will be saved to: $SESSION_LOG_DIR/session.db"
             if [ "$DEBUG_MODE" = true ]; then
-                echo "🐛 DEBUG MODE: Running mqtt_router.py in the foreground..."
+                echo "DEBUG MODE: Running mqtt_router.py in the foreground..."
                 SESSION_LOG_DIR="$SESSION_LOG_DIR" python3 mqtt_router.py --host 0.0.0.0 --port 1883
             else
                 SESSION_LOG_DIR="$SESSION_LOG_DIR" python3 mqtt_router.py --host 0.0.0.0 --port 1883 &
@@ -724,7 +724,7 @@ if [ -f "$SCRIPT_DIR/snortlive.sh" ] || command -v snortlive.sh >/dev/null 2>&1 
     echo "✅ SnortLive found ($SNORTLIVE_CMD), starting packet capture..."
     # Start SnortLive in background to monitor the interface
     if [ "$DEBUG_MODE" = true ]; then
-        echo "🐛 DEBUG MODE: Running snortlive in the foreground..."
+        echo "DEBUG MODE: Running snortlive in the foreground..."
         "$SNORTLIVE_CMD" --interface "$INTERFACE" --mqtt-full --log-dir "$SESSION_LOG_DIR"  # Unified logging: alert files append to unified location
     else
         case "$MODE" in
@@ -955,7 +955,7 @@ if [ "$ROUTER_SCANNER_ENABLED" = true ]; then
         
         if [ -n "$ROUTER_MANAGER_PATH" ]; then
             if [ "$DEBUG_MODE" = true ]; then
-                echo "🐛 DEBUG MODE: Running router scanner in the foreground..."
+                echo "DEBUG MODE: Running router scanner in the foreground..."
                 SESSION_LOG_DIR="$SESSION_LOG_DIR" python3 "$ROUTER_MANAGER_PATH" --start
             else
                 # CRITICAL: Export SESSION_LOG_DIR so router scanner uses centralized session.db

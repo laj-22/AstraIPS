@@ -1,301 +1,379 @@
-# 🔧 AstraIPS Troubleshooting Guide
+# Troubleshooting Guide
 
-## Quick Diagnostic Commands
+Practical solutions for issues you may encounter when deploying AstraIPS.
+Each entry gives the message you see, why it happens, and what to do.
+
+Start with the installation verifier — it checks every component and reports
+exactly what is missing:
 
 ```bash
-# Verify installation
 ./installer/verify_install.sh
-
-# Check Snort version
-snort --version
-
-# Check DAQ modules (must include 'nfq')
-snort --daq-list
-
-# Validate Snort config
-snort -c config/mqtt_final.lua -T
-
-# Check Python dependencies
-python3 -c "import pandas, numpy, scapy, paho.mqtt; print('OK')"
 ```
 
 ---
 
-## Common Issues and Solutions
+## Contents
 
-### 1. Snort Not Found
+1. [Installation](#installation)
+2. [Snort 3 and libdaq](#snort-3-and-libdaq)
+3. [Python environment](#python-environment)
+4. [Machine learning model](#machine-learning-model)
+5. [Packet capture](#packet-capture)
+6. [MQTT connectivity](#mqtt-connectivity)
+7. [Router scanning](#router-scanning)
+8. [Remote administration](#remote-administration)
+9. [Deployment paths](#deployment-paths)
+10. [Diagnostics](#diagnostics)
 
-**Error**: `snort: command not found`
+---
 
-**Solution**:
+## Installation
+
+### The installer stops with a missing build tool
+
+```
+Required build tools missing: git cmake
+```
+
+The installer resolves build dependencies against your distribution's archive
+and stops early if the toolchain is incomplete. Install the named packages and
+re-run:
+
 ```bash
-# Add to PATH
+sudo apt install git cmake make pkg-config
+sudo ./installer/install.sh
+```
+
+### Some packages are reported as skipped
+
+```
+not in this archive, skipping: libpcre3-dev
+```
+
+This is expected. Package names differ between Debian releases and
+derivatives — `libpcre3-dev` is absent from Debian 13, and `libdnet-dev` and
+`libdumbnet-dev` are alternatives of each other. The installer selects whichever
+your archive provides and skips the rest. Installation continues normally.
+
+### How long does installation take?
+
+30–60 minutes on a Raspberry Pi 5. Snort 3 and libdaq are compiled from source,
+which dominates the time. Subsequent runs detect the existing build and skip it.
+
+---
+
+## Snort 3 and libdaq
+
+### `snort: command not found`
+
+Snort installs to `/usr/local/bin`, which is not always on `PATH` under `sudo`:
+
+```bash
 export PATH=$PATH:/usr/local/bin
-
-# Make permanent
-echo 'export PATH=$PATH:/usr/local/bin' >> ~/.bashrc
-source ~/.bashrc
 ```
 
----
+### `libdaq.so.3: cannot open shared object file`
 
-### 2. Library Not Found
+libdaq installs to `/usr/local/lib`. Refresh the dynamic linker cache:
 
-**Error**: `libdaq.so.3: cannot open shared object file`
-
-**Solution**:
 ```bash
-# Update library cache
 sudo ldconfig
-
-# Add to LD_LIBRARY_PATH
-export LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH
-
-# Make permanent
-echo 'export LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH' >> ~/.bashrc
+ldd $(command -v snort) | grep libdaq    # should resolve to /usr/local/lib
 ```
 
----
+### Inline mode is required for blocking
 
-### 3. NFQ DAQ Module Missing
-
-**Error**: Snort doesn't show `nfq` in `--daq-list`
-
-**Cause**: libdaq was compiled WITHOUT NFQ support because `libnetfilter-queue-dev` wasn't installed before building.
-
-**Solution**:
-```bash
-# 1. Install ALL required NFQ dependencies
-sudo apt install -y libnetfilter-queue-dev libnetfilter-queue1 libmnl-dev libnfnetlink-dev
-
-# 2. Verify they're installed (especially important on ARM64/Pi)
-dpkg -l | grep netfilter-queue
-# Should show: libnetfilter-queue-dev and libnetfilter-queue1
-
-# 3. Clean and rebuild libdaq from scratch
-cd ~/libdaq
-make clean
-./bootstrap
-./configure --prefix=/usr/local
-
-# 4. CHECK THE CONFIGURE OUTPUT!
-# Look for a line showing DAQ modules - "nfq" should be listed
-# If it says "nfq: no", the dependency is still missing
-
-# 5. Build and install
-make -j$(nproc)
-sudo make install
-sudo ldconfig
-
-# 6. Verify NFQ module now exists
-ls /usr/local/lib/daq/daq_nfq.so
-snort --daq-list | grep nfq
-```
-
-> ⚠️ **ARM64/Raspberry Pi Note**: This is a very common issue on ARM64 systems. The NFQ libraries must be installed BEFORE running `./configure` on libdaq.
-
----
-
-### 4. Permission Denied
-
-**Error**: `Operation not permitted` when running Snort
-
-**Solution**:
-```bash
-# Set capabilities
-sudo setcap cap_net_raw,cap_net_admin=eip /usr/local/bin/snort
-
-# Or run with sudo (not recommended for production)
-sudo ./mqttlive
-```
-
----
-
-### 5. Python Import Errors
-
-**Error**: `ModuleNotFoundError: No module named 'pandas'`
-
-**Solution**:
-```bash
-# Use apt packages (recommended for Debian/Kali)
-sudo apt install -y \
-    python3-pandas python3-numpy python3-openpyxl \
-    python3-paho-mqtt python3-scapy python3-psutil \
-    python3-netifaces python3-paramiko
-
-# Or use pip in venv
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-```
-
----
-
-### 5b. TensorFlow Not Working (Python 3.12+ / Kali Linux)
-
-**Error**: `TensorFlow NOT FOUND` or NumPy compatibility errors on Python 3.12+
-
-**Cause**: TensorFlow does not fully support Python 3.12+ yet. This is common on Kali Linux which ships with Python 3.13.
-
-> ⚠️ **DO NOT downgrade system Python** - this will break Kali Linux!
-
-**Solution: Use pyenv to install a compatible Python version side-by-side**
+Inline enforcement needs libdaq built with the NFQ module. Confirm:
 
 ```bash
-# Step 1: Install build dependencies
-sudo apt install -y \
-  build-essential libssl-dev zlib1g-dev libbz2-dev \
-  libreadline-dev libsqlite3-dev libffi-dev libncursesw5-dev \
-  xz-utils tk-dev libxml2-dev libxmlsec1-dev llvm curl git
-
-# Step 2: Install pyenv
-curl https://pyenv.run | bash
-
-# Step 3: Add to shell
-echo 'export PYENV_ROOT="$HOME/.pyenv"' >> ~/.bashrc
-echo 'export PATH="$PYENV_ROOT/bin:$PATH"' >> ~/.bashrc
-echo 'eval "$(pyenv init -)"' >> ~/.bashrc
-source ~/.bashrc
-
-# Step 4: Install Python 3.10 (TensorFlow compatible)
-pyenv install 3.10.13
-
-# Step 5: Set for AstraIPS project
-cd ~/AstraIPS   # or wherever your project is
-pyenv local 3.10.13
-
-# Step 6: Create venv with compatible Python
-python -m venv venv
-source venv/bin/activate
-
-# Step 7: Install TensorFlow
-pip install --upgrade pip
-pip install tensorflow==2.15.0
-
-# Verify
-python -c "import tensorflow as tf; print('TensorFlow', tf.__version__)"
+snort --daq-list | grep nfq     # expect: nfq(v8): live inline multi
+pkg-config --modversion libdaq  # expect: 3.0.23 or newer
 ```
 
-**Why this works:**
-- pyenv installs Python 3.10 alongside system Python (doesn't touch Python 3.13)
-- venv isolates the ML packages
-- Kali remains untouched and stable
-
-**Note**: The IPS will still work WITHOUT TensorFlow - it will use heuristic-based detection instead of ML-based detection. TensorFlow is only required for the AI/ML features.
-
----
-
-### 6. Config Validation Fails
-
-**Error**: `Snort failed to validate configuration`
-
-**Solution**:
-```bash
-# Run config test with verbose output
-snort -c config/mqtt_final.lua -T 2>&1 | head -50
-
-# Check for missing files
-ls -la config/
-
-# Fix paths
-./installer/fix_paths.sh
-```
-
----
-
-### 7. No Network Interface Found
-
-**Error**: `No Ethernet interfaces found!`
-
-**Solution**:
-- Connect an Ethernet cable
-- Ensure interface is UP: `ip link set eth0 up`
-- Check available interfaces: `ip link show`
-
-Note: WiFi interfaces (wlan*) are NOT supported for inline IPS mode.
-
----
-
-### 8. MQTT Broker Not Starting
-
-**Error**: `Mosquitto not found` or broker fails to start
-
-**Solution**:
-```bash
-# Install Mosquitto
-sudo apt install mosquitto mosquitto-clients
-
-# Check if already running
-pgrep mosquitto
-
-# Start manually
-mosquitto -d
-```
-
----
-
-### 9. Database Lock Errors
-
-**Error**: `database is locked`
-
-**Solution**:
-```bash
-# Kill existing processes
-pkill -f snort_mqtt
-pkill -f ai_decision
-
-# Remove stale lock files
-rm -f logs/session.db-shm logs/session.db-wal
-
-# Restart
-./mqttlive
-```
-
----
-
-### 10. High CPU Usage
-
-**Symptoms**: System becomes slow, high CPU in `top`
-
-**Solutions**:
-1. Check for runaway processes: `top -c`
-2. Reduce log verbosity in config
-3. Increase scan interval in router_config.json
-4. Check network traffic volume
-
----
-
-## Log Files
-
-| Log File | Purpose |
-|----------|---------|
-| `logs/snort.log` | Snort engine output |
-| `logs/mqtt_handler.log` | MQTT handler output |
-| `logs/session.db` | Unified telemetry database |
-| `logs/executor_debug.log` | Debug information |
-
-### Viewing Logs
+If `nfq` is absent, install the netfilter headers and rebuild:
 
 ```bash
-# Snort log
-tail -f logs/snort.log
+sudo apt install libnetfilter-queue-dev libmnl-dev libnfnetlink-dev
+sudo ./installer/install.sh
+```
 
-# MQTT handler
-tail -f logs/mqtt_handler.log
+> If the Snort log reports `passive` rather than `inline`, traffic is being
+> inspected but **not blocked**.
 
-# Query database
-sqlite3 logs/session.db "SELECT * FROM mqtt_traffic ORDER BY timestamp DESC LIMIT 10;"
+---
+
+## Python environment
+
+### `error: externally-managed-environment`
+
+Debian 12 and later block system-wide `pip` installs. The installer passes
+`--break-system-packages`; use the same flag for manual installs, or create a
+virtual environment.
+
+### A component reports a missing module
+
+Install the declared dependency set:
+
+```bash
+pip3 install --break-system-packages -r requirements.txt
+```
+
+`paramiko` is required for router scanning, `paho-mqtt` for the MQTT router and
+`psutil` for system monitoring.
+
+### Running a component directly
+
+Components import each other as top-level modules, so include both the project
+root and `scripts/` on the path. `./mqttlive` does this for you:
+
+```bash
+PYTHONPATH="$PWD/scripts:$PWD" python3 scripts/mqtt_router.py
 ```
 
 ---
 
-## Getting Help
+## Machine learning model
 
-1. Check this troubleshooting guide
-2. Review `./installer/verify_install.sh` output
-3. Check log files for specific errors
-4. Open an issue on GitHub with:
-   - Error message
-   - OS and version (`cat /etc/os-release`)
-   - Snort version (`snort --version`)
-   - Steps to reproduce
+### `TensorFlow not available - ML detection will be disabled`
+
+The detection engine requires TensorFlow. Install it:
+
+```bash
+pip3 install --break-system-packages tensorflow
+python3 -c "import tensorflow as tf; print(tf.__version__)"
+```
+
+Current TensorFlow releases publish `aarch64` wheels, including for Python 3.13.
+Without it the system still runs, using heuristic detection only.
+
+### The engine loads the Keras model instead of the TFLite model
+
+```
+TFLite loading failed: Select TensorFlow op(s) ... not supported
+Attempting to load Keras model instead...
+Keras model loaded successfully (using full TensorFlow).
+```
+
+This is normal on ARM64 and requires no action. `ips_model.tflite` is built with
+Select TensorFlow ops, which need a Flex delegate that has no ARM64 build, so
+the engine uses the equivalent `ips_model.keras`. **Detection behaviour is
+identical** — it is the same trained model.
+
+### Confirming the model pipeline
+
+```bash
+cd ml-models && python3 - <<'PY'
+import json, pickle, pandas as pd, tensorflow as tf
+ap  = json.load(open("config.json"))["asset_paths"]
+tok = pickle.load(open(ap["ml_tokenizer"], "rb"))
+mdl = tf.keras.models.load_model(ap["ml_model"].replace(".tflite", ".keras"))
+kb  = pd.read_excel(ap["vectorizer_data"], sheet_name="Sheet1")
+from tensorflow.keras.preprocessing.sequence import pad_sequences
+pad = pad_sequences(tok.texts_to_sequences(["test payload"]), maxlen=mdl.input_shape[1])
+print("model parameters:", mdl.count_params())
+print("knowledge base rows:", len(kb))
+print("score:", float(mdl.predict(pad, verbose=0)[0][0]))
+PY
+```
+
+---
+
+## Packet capture
+
+Each session writes a capture to `logs/pcap/snort_traffic.pcap`, filtered to the
+MQTT ports:
+
+```
+tcpdump -U -i <interface> -w <session>/pcap/snort_traffic.pcap port 1883 or port 1889
+```
+
+`tcpdump` must be installed — `libpcap-dev` alone is not sufficient:
+
+```bash
+sudo apt install tcpdump tshark
+```
+
+### The capture file is 24 bytes
+
+24 bytes is a valid capture containing only the file header: capture is working,
+but no matching traffic passed the interface.
+
+> **Traffic from the IPS host itself is not captured.** Publishing with
+> `-h 127.0.0.1` sends packets over the loopback interface, while the capture
+> listens on `eth0` or `wlan0`. This is correct for production, where clients are
+> remote, but it makes local tests appear to fail.
+
+Publish from another machine on the same network:
+
+```bash
+mosquitto_pub -h <ips-host-ip> -p 1889 -t test/commands -m "test"
+```
+
+### Reading the capture
+
+The router listens on port 1889, which Wireshark does not treat as MQTT by
+default. Supply the mapping:
+
+```bash
+tshark -r logs/pcap/snort_traffic.pcap -d tcp.port==1889,mqtt -Y mqtt \
+       -T fields -e mqtt.topic -e mqtt.msg
+```
+
+---
+
+## MQTT connectivity
+
+### Where clients should connect
+
+The MQTT router listens on **port 1889** on all interfaces. Port 1883 is
+redirected to 1889 for traffic routed through the host; remote clients should
+target **1889** directly:
+
+```bash
+mosquitto_pub -h <ips-host-ip> -p 1889 -t test/commands -m "test"
+```
+
+### Confirming the router is listening
+
+```bash
+sudo ss -tlnp | grep 1889      # expect a python3 listener on 0.0.0.0:1889
+```
+
+The system also stops any existing `mosquitto` broker on startup to avoid a port
+conflict, and restores it on shutdown.
+
+---
+
+## Router scanning
+
+Router scanning is optional and disabled by default. To enable it:
+
+```bash
+cp router-config/router_config.json.example router-config/router_config.json
+chmod 600 router-config/router_config.json
+```
+
+Then set `enabled`, `router_ip`, `router_user` and `router_pass`. Confirm it is
+being read:
+
+```bash
+./installer/verify_install.sh | grep -i router    # expect: Router scanning enabled
+```
+
+> `router-config/router_config.json` is excluded by `.gitignore`. Keep your
+> credentials out of version control.
+
+### Login fails
+
+- The router must expose SSH; many consumer routers provide only a web interface.
+- `paramiko` must be installed.
+- Verify manually: `ssh <router_user>@<router_ip>`
+
+---
+
+## Remote administration
+
+AstraIPS enforces inline. At its highest escalation stage it blocks a device by
+MAC address on both the INPUT and OUTPUT chains. **If that device is the machine
+you are administering from, your session will drop.**
+
+Identify your own machine before starting a session:
+
+```bash
+sudo env ADMIN_IP=<your-ip> ADMIN_MAC=<your-mac> ./mqttlive eth0
+```
+
+Confirm the whitelist is active in the startup output:
+
+```
+Admin IP detected: 192.0.2.50 - Whitelisted from blocking
+```
+
+`ADMIN_MAC` is the more reliable of the two, because internal enforcement calls
+may supply only a MAC address. Both are honoured.
+
+### Removing a block
+
+Blocks are not persistent, so a reboot clears them. To remove one directly:
+
+```bash
+sudo iptables -S | grep mac-source
+sudo iptables -D INPUT  -m mac --mac-source <MAC> -j DROP
+sudo iptables -D OUTPUT -m mac --mac-destination <MAC> -j DROP
+```
+
+### Verifying a clean shutdown
+
+The session removes its own NFQUEUE and NAT rules on exit:
+
+```bash
+sudo iptables -S | grep -c NFQUEUE           # expect 0
+sudo iptables -t nat -S | grep -c REDIRECT   # expect 0
+```
+
+If a session ended abnormally:
+
+```bash
+./installer/kill_all_processes.sh
+```
+
+### Bounding a first session
+
+```bash
+sudo timeout 120 env ADMIN_MAC=<your-mac> ./mqttlive eth0
+```
+
+---
+
+## Deployment paths
+
+### `installer/fix_paths.sh`
+
+Run this after copying the project to a new machine. It rewrites absolute paths
+and directory names to match the local installation.
+
+> Run it on deployment copies only. It writes machine-specific absolute paths
+> into the files, so it should not be run inside a repository you intend to
+> publish or share.
+
+It is idempotent and safe to re-run.
+
+### A component cannot be found
+
+```
+Error: snort_mqtt_enhanced.py not found!
+```
+
+Components are located relative to `mqttlive`, in `scripts/` or alongside it.
+If the layout has been changed, point the tool at the project root:
+
+```bash
+export ASTRAIPS_HOME=/path/to/AstraIPS
+```
+
+---
+
+## Diagnostics
+
+Normal runs print status only. For verbose internal diagnostics:
+
+```bash
+sudo ASTRAIPS_DEBUG=1 ./mqttlive eth0
+```
+
+Per-session logs and database:
+
+```
+logs/session.db                  unified database for all runs
+logs/logs/                        component logs
+logs/pcap/snort_traffic.pcap      packet capture
+logs/exports/                     exported reports
+```
+
+Useful queries:
+
+```bash
+sqlite3 logs/session.db "SELECT topic, payload, status, blocked
+                         FROM mqtt_traffic ORDER BY rowid DESC LIMIT 10;"
+sqlite3 logs/session.db "SELECT COUNT(*) FROM snort_alerts;"
+```
